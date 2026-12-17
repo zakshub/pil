@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fa">
+  <title>PIL Link</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; background: #f5f7fa; color: #172033; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 16px; }
+    main { width: min(620px, 100%); margin: 0 auto; }
+    header, section { background: white; border: 1px solid #e2e7ef; border-radius: 16px; padding: 22px; margin-bottom: 14px; }
+    h1 { margin: 0 0 5px; font-size: 25px; }
+    h2 { margin: 0 0 14px; font-size: 17px; }
+    p { color: #5b6577; line-height: 1.5; }
+    .role { display: inline-block; padding: 5px 10px; border-radius: 20px; background: #eaf0ff; color: #234da8; font-size: 13px; font-weight: 650; }
+    .status { display: flex; align-items: center; gap: 9px; font-size: 14px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #d49a25; }
+    .dot.ok { background: #168653; }
+    button { width: 100%; border: 0; border-radius: 10px; padding: 14px 16px; margin-top: 9px; background: #2457c5; color: white; font-size: 15px; font-weight: 650; cursor: pointer; }
+    button.secondary { background: #edf1f7; color: #243047; }
+    button:disabled { opacity: .55; cursor: wait; }
+    input { width: 100%; padding: 12px; border: 1px solid #d7deea; border-radius: 9px; font: inherit; }
+    .log { min-height: 70px; max-height: 230px; overflow: auto; background: #f7f9fc; border-radius: 10px; padding: 12px; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+    .hint { font-size: 13px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>PIL Link</h1>
+    <p>Local communication between your laptop and phone. No cloud and no AI.</p>
+    <span class="role" id="role">DEVICE</span>
+    <p class="status"><span class="dot" id="dot"></span><span id="connection">Connecting to local server...</span></p>
+  </header>
+
+  <section>
+    <h2>Send an event to the other device</h2>
+    <label for="message">Message</label>
+    <input id="message" maxlength="160" value="PIL Link test event">
+    <button id="send">Send test event</button>
+    <button class="secondary" id="testAction">Test this device response</button>
+    <p class="hint" id="capability">Checking device capabilities...</p>
+  </section>
+
+  <section>
+    <h2>Received events</h2>
+    <div class="log" id="log" aria-live="polite">Waiting for events...</div>
+  </section>
+</main>
+<script>
+(() => {
+  const DEVICE = "__DEVICE__";
+  const TOKEN = "__TOKEN__";
+  const OTHER = DEVICE === "laptop" ? "phone" : "laptop";
+  const role = document.getElementById("role");
+  const connection = document.getElementById("connection");
+  const dot = document.getElementById("dot");
+  const log = document.getElementById("log");
+  const capability = document.getElementById("capability");
+  const sendButton = document.getElementById("send");
+  let lastId = 0;
+  let soundContext = null;
+
+  role.textContent = DEVICE.toUpperCase();
+  const addLog = (text) => {
+    const line = document.createElement("div");
+    line.textContent = new Date().toLocaleTimeString() + "  " + text;
+    if (log.textContent === "Waiting for events...") log.textContent = "";
+    log.prepend(line);
+  };
+
+  async function request(path, options = {}) {
+    const separator = path.includes("?") ? "&" : "?";
+    const response = await fetch(path + separator + "token=" + encodeURIComponent(TOKEN), {
+      cache: "no-store",
+      ...options,
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Request failed");
+    return data;
+  }
+
+  async function playAlert() {
+    try {
+      if (!soundContext) soundContext = new (window.AudioContext || window.webkitAudioContext)();
+      if (soundContext.state === "suspended") await soundContext.resume();
+      const oscillator = soundContext.createOscillator();
+      const gain = soundContext.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = 880;
+      gain.gain.value = 0.12;
+      oscillator.connect(gain);
+      gain.connect(soundContext.destination);
+      oscillator.start();
+      oscillator.stop(soundContext.currentTime + 0.22);
+    } catch (error) {
+      addLog("Sound could not play. Tap Test this device response first.");
+    }
+  }
+
+  function respondToEvent(event) {
+    addLog("From " + event.source + ": " + event.message);
+    if (DEVICE === "phone") {
+      if (typeof navigator.vibrate === "function") {
+        const worked = navigator.vibrate([180, 90, 180]);
+        addLog(worked ? "Vibration requested." : "Browser did not accept vibration.");
+      } else {
+        addLog("Vibration API unavailable in this browser. Event still received.");
+      }
+    } else {
+      playAlert();
+    }
+  }
+
+  async function poll() {
+    try {
+      const data = await request("/api/events?target=" + DEVICE + "&after=" + lastId);
+      dot.classList.add("ok");
+      connection.textContent = "Connected to PIL Link server";
+      for (const event of data.events) {
+        lastId = Math.max(lastId, event.id);
+        respondToEvent(event);
+      }
+    } catch (error) {
+      dot.classList.remove("ok");
+      connection.textContent = "Disconnected: " + error.message;
+    }
+  }
+
+  sendButton.addEventListener("click", async () => {
+    sendButton.disabled = true;
+    try {
+      const result = await request("/api/events", {
+        method: "POST",
+        body: JSON.stringify({
+          source: DEVICE,
+          target: OTHER,
+          message: document.getElementById("message").value
+        })
+      });
+      addLog("Sent event #" + result.event.id + " to " + OTHER + ".");
+    } catch (error) {
+      addLog("Send failed: " + error.message);
+    } finally {
+      sendButton.disabled = false;
+    }
+  });
+
+  document.getElementById("testAction").addEventListener("click", async () => {
+    if (DEVICE === "phone") {
+      if (typeof navigator.vibrate === "function") {
+        const worked = navigator.vibrate([180, 90, 180]);
+        addLog(worked ? "Local vibration test requested." : "Browser rejected vibration.");
+      } else {
+        addLog("This browser does not expose the Vibration API.");
+      }
+    } else {
+      await playAlert();
+      addLog("Local sound test requested.");
+    }
+  });
+
+  capability.textContent = DEVICE === "phone"
+    ? ("Vibration API: " + (typeof navigator.vibrate === "function" ? "available in this browser" : "not available in this browser") + ". Actual vibration must be tested on the phone.")
+    : "Laptop response uses browser audio. Click Test this device response once to enable audio.";
+  poll();
+  setInterval(poll, 700);
+})();
+</script>
+</body>
+</html>
