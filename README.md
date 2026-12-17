@@ -55,6 +55,41 @@ python3 -m unittest discover -s tests -v
 
 These tests verify the HTTP event relay, authentication token handling, device routing, event cursors, input validation, and bounded event storage. They do not simulate physical phone vibration or laptop speakers.
 
+## Android native vibration
+
+Chrome can accept a vibration request made directly from a button while rejecting the same request when it is triggered later by background polling. PIL Link therefore includes an optional native Android client that uses Termux:API instead of browser vibration.
+
+Requirements on the phone:
+- Termux installed from F-Droid or the official Termux GitHub release.
+- The matching Termux:API Android companion app installed from the same source.
+- In the native Termux shell, install the command and Python:
+
+```bash
+pkg update
+pkg install python termux-api git
+```
+
+Clone the PIL repository in the native Termux shell if it is not already available:
+
+```bash
+git clone https://github.com/zakshub/pil.git
+cd pil
+```
+
+Start the laptop server as usual. Then, in the phone's native Termux app, run the following command, replacing the server address and token with the current values printed by the laptop:
+
+```bash
+python pil_link/phone_client.py --server http://LAPTOP_IP:8766 --token YOUR_CURRENT_SESSION_TOKEN
+```
+
+Keep this Termux session open. The client skips old events at startup and vibrates for new events addressed to the phone. It uses only the local WiFi network and the Termux:API vibration command. It does not execute arbitrary shell commands from event messages.
+
+Important:
+- Run this client in the native Termux app, not inside the Debian PRoot environment.
+- The Termux:API companion app and the `termux-api` package are both required.
+- Android may restrict background activity or battery usage. Keep Termux open during this experiment.
+- The browser remains useful for sending and viewing events. Native vibration is handled by the Termux client.
+
 ## Current limitations
 
 1. The server is an experiment, not a hardened production service.
