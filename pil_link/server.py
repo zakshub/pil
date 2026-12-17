@@ -61,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args: object) -> None:
         # Do not log request paths because the session token is in the query string.
-        print(f"[PIL Link] {self.address_string()} {fmt % args}")
+        print(f"[PIL Link] HTTP request from {self.address_string()}")
 
     def send_json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode("utf-8")
